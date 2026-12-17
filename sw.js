@@ -1,9 +1,10 @@
 // Door Log offline cache. Bump VERSION whenever the app changes so phones pick up the update.
-const VERSION = 'doorlog-v2';
+const VERSION = 'doorlog-v3';
 const TILES = 'doorlog-tiles';
 const MAX_TILES = 3000;
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'vendor/leaflet.min.js', 'vendor/leaflet.min.css',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'scores.json'];
+// Street scores are not here: signed in, the app keeps them in its own 'doorlog-scores' cache.
+const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'vendor/leaflet.min.js', 'vendor/leaflet.min.css',
+  'vendor/supabase.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -11,7 +12,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== TILES).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== TILES && k !== 'doorlog-scores').map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -39,7 +40,7 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
 
   // The page and scores: newest when online, cached copy when not.
-  const fresh = e.request.mode === 'navigate' || url.pathname.endsWith('/scores.json') || url.pathname.endsWith('/index.html');
+  const fresh = e.request.mode === 'navigate' || /\/(scores\.json|index\.html|config\.js)$/.test(url.pathname);
   if (fresh) {
     e.respondWith(fetch(e.request).then(res => {
       if (res.ok) caches.open(VERSION).then(c => c.put(e.request, res.clone()));
