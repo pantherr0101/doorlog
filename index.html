@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Door Log">
+<title>Door Log</title>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: blunt field tool, one thumb, gloves-off
+   IDEA: a canvasser's tally clicker
+   PICTURE: giant today counter over a big tap pad
+   COLOUR and TYPE: stucco white, ink, safety orange; Schibsted Grotesk
+   LAYOUT: one column: counter, pad, today's log, what's working, export */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ec,#141311);--card:light-dark(#fff,#1f1d1a);--ink:light-dark(#161512,#f1eee8);--mute:light-dark(#6b665e,#a29c92);--line:light-dark(#e2ddd4,#34312c);--acc:#ff5a1f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(90px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+.wrap{max-width:620px;margin:0 auto;padding:16px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+h2{font-size:21px;margin:30px 0 10px;line-height:1.1}
+.sub{font-size:14px;color:var(--mute);margin:-4px 0 10px}
+.empty{color:var(--mute);padding:16px;text-align:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><div class="wrap">
+
+<style>
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.top h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.01em}
+.sync{font-size:13px;color:var(--mute);text-align:right}
+.hero{background:var(--ink);color:var(--bg);border-radius:20px;padding:18px 18px 16px;margin-top:12px}
+.big{font-size:clamp(68px,24vw,108px);font-weight:800;line-height:.88;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.big small{font-size:18px;font-weight:600;opacity:.7;margin-left:8px;letter-spacing:0}
+.goal{font-size:14px;margin-top:14px;display:flex;justify-content:space-between;gap:8px}
+.goal span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:8px;background:color-mix(in srgb,var(--bg) 22%,transparent);border-radius:9px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .4s}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:16px;font-size:13px}
+.stats div{opacity:.8}
+.stats b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stats .ld b{color:var(--acc)}
+</style>
+<header class="top"><h1>Door Log</h1><span class="sync" id="sync">Loading</span></header>
+<section class="hero" aria-label="Today">
+<div class="big"><span id="nDoors">0</span><small>doors today</small></div>
+<div class="goal"><span>Appointment asks</span><span id="askG">0 / 10</span></div><div class="bar"><i id="askB"></i></div>
+<div class="goal"><span id="blk">Doors</span><span id="dayG">0 / 60</span></div><div class="bar"><i id="dayB"></i></div>
+<div class="goal"><span>This month</span><span id="monG">0 / 1500</span></div><div class="bar"><i id="monB"></i></div>
+<div class="stats"><div><b id="nAns">0</b>answered</div><div><b id="nTalk">0</b>real talks</div><div><b id="nAsk">0</b>asks</div><div class="ld"><b id="nLead">0</b>leads</div></div>
+</section>
+
+<style>
+.pad{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px}
+.row{display:flex;gap:8px}
+.in{height:50px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 12px;font-size:16px;width:100%}
+#num{flex:0 0 100px}
+.chips{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+.chip{height:42px;padding:0 16px;border-radius:21px;border:1px solid var(--line);background:none;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.outs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.out{min-height:58px;border-radius:14px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:16px;text-align:left;padding:8px 14px;transition:transform .08s}
+.out:active{transform:scale(.97)}
+.out.none{grid-column:span 2;background:var(--ink);color:var(--bg);border-color:var(--ink);min-height:74px;font-size:21px}
+.out.lead{grid-column:span 2;background:var(--acc);color:#fff;border-color:var(--acc);min-height:66px;font-size:19px}
+.note{margin-top:10px}
+</style>
+<section class="pad" aria-label="Log a door">
+<div class="row"><input class="in" id="num" inputmode="numeric" placeholder="House #" autocomplete="off" aria-label="House number"><input class="in" id="street" placeholder="Street" autocomplete="off" aria-label="Street"></div>
+<div class="chips"><button class="chip" data-p="Windows" aria-pressed="false">Windows</button><button class="chip" data-p="Shower" aria-pressed="false">Shower</button><button class="chip" data-p="Competitor" aria-pressed="false">Competitor seen</button></div>
+<div class="outs">
+<button class="out none" data-o="none">No answer</button>
+<button class="out" data-o="slam">Not interested</button>
+<button class="out" data-o="renter">Renter</button>
+<button class="out" data-o="done">Already done</button>
+<button class="out" data-o="nosol">No soliciting</button>
+<button class="out" data-o="talk">Talked, didn't ask</button>
+<button class="out" data-o="ask">Asked, said no</button>
+<button class="out" data-o="call" style="grid-column:span 2">Callback</button>
+<button class="out lead" data-o="lead">Lead / appointment set</button>
+</div>
+<input class="in note" id="note" placeholder="Note: pain point, spouse, best time" autocomplete="off" aria-label="Note">
+</section>
+
+<style>
+.log{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.log li{display:flex;gap:10px;align-items:center;padding:8px 4px 8px 12px;border-top:1px solid var(--line)}
+.log li:first-child{border-top:0}
+.log .t{font-size:13px;color:var(--mute);flex:none;width:62px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.log .a{flex:1;overflow:hidden}
+.log .a b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log .a span{display:block;font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:13px;padding:3px 9px;border-radius:9px;background:var(--bg);white-space:nowrap;flex:none}
+.tag.lead{background:var(--acc);color:#fff}
+.del{border:0;background:none;color:var(--mute);width:44px;height:44px;font-size:22px;flex:none}
+</style>
+<h2>Today's doors</h2>
+<ul class="log" id="log"></ul>
+
+<style>
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{height:42px;padding:0 16px;border-radius:21px;border:1px solid var(--line);background:none}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;font-size:13px;color:var(--mute)}
+.kpi b{display:block;font-size:28px;line-height:1.15;color:var(--ink);font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;font-size:15px}
+th,td{padding:9px 5px;text-align:right;border-top:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+th{font-size:13px;color:var(--mute);font-weight:600;border-top:0}
+th:last-child,td:last-child{padding-right:10px}
+th:first-child,td:first-child{padding-left:10px;text-align:left;white-space:normal}
+td.hot{color:var(--acc);font-weight:800}
+.hrs{display:grid;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.hr{display:grid;grid-template-columns:48px minmax(0,1fr) 112px;gap:8px;align-items:center;font-size:14px}
+.hr .tr{height:14px;background:var(--bg);border-radius:7px;overflow:hidden}
+.hr .tr i{display:block;height:100%;background:var(--acc)}
+.hr span:last-child{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+</style>
+<h2>What's working</h2>
+<div class="seg" id="range"><button data-r="1" aria-pressed="false">Today</button><button data-r="7" aria-pressed="true">7 days</button><button data-r="30" aria-pressed="false">30 days</button><button data-r="all" aria-pressed="false">All</button></div>
+<div class="kpi" id="kpi"></div>
+<h2>By street</h2>
+<p class="sub">Best streets first. Low answer rate means wrong time or a renter street.</p>
+<div class="scroll"><table id="streets"><thead><tr><th>Street</th><th>Doors</th><th>Answer</th><th>Talks</th><th>Asks</th><th>Leads</th></tr></thead><tbody></tbody></table></div>
+<h2>By hour</h2>
+<p class="sub">How often someone opened the door, plus asks and leads, by hour you knocked.</p>
+<div class="hrs" id="hours"></div>
+
+<style>
+.btn{flex:1;height:50px;border-radius:14px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600}
+.btn.ghost{background:none;color:var(--ink);border-color:var(--line)}
+label{flex:1;font-size:13px;color:var(--mute);display:grid;gap:4px}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translate(-50%,160%);background:var(--ink);color:var(--bg);border-radius:14px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;transition:transform .25s;z-index:9;width:max-content;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast.on{transform:translate(-50%,0)}
+.toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toast button{background:var(--acc);color:#fff;border:0;border-radius:10px;height:44px;padding:0 16px;font-weight:600;flex:none}
+</style>
+<h2>Export and goals</h2>
+<div class="pad">
+<div class="row"><button class="btn" id="dl">Download CSV</button><button class="btn ghost" id="cp">Copy CSV</button></div>
+<div class="row" style="margin-top:12px"><label>Daily asks<input class="in" id="gAsk" type="number" inputmode="numeric" min="1"></label><label>Daily doors<input class="in" id="gDay" type="number" inputmode="numeric" min="1"></label><label>Monthly doors<input class="in" id="gMon" type="number" inputmode="numeric" min="1"></label></div>
+<p class="sub" style="margin:12px 0 0" id="store">Your log is private to your account.</p>
+</div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="tmsg"></span><button id="undo">Undo</button></div>
+
+<script>
+{
+const O={none:{l:'No answer',a:0,c:0},nosol:{l:'No soliciting',a:0,c:0},slam:{l:'Not interested',a:1,c:0},renter:{l:'Renter',a:1,c:0},done:{l:'Already done',a:1,c:0},talk:{l:'Talked, no ask',a:1,c:1},ask:{l:'Asked, no',a:1,c:1},call:{l:'Callback',a:1,c:1},lead:{l:'Lead',a:1,c:1}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const p2=n=>String(n).padStart(2,'0');
+const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
+const LS='doorlog.v1';
+let days={},goals={day:60,mon:1500,ask:10},range='7',col=null,first=true,undoFn=null,tt=null;
+const prods=new Set();
+try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&typeof j==='object'){days=j.days||{};Object.assign(goals,j.goals||{})}}catch(e){}
+try{$('street').value=localStorage.getItem(LS+'.st')||''}catch(e){}
+const setSync=t=>{$('sync').textContent=t};
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({days,goals}))}catch(e){}}
+
+const q={};
+function persist(k){
+  saveLocal();
+  if(!col)return;
+  const isS=k==='settings';
+  const ref=col.doc(isS?'settings':'d-'+k);
+  const list=(days[k]||[]).slice();
+  const body=isS?{kind:'settings',day:goals.day,mon:goals.mon,ask:goals.ask}:{kind:'day',date:k,entries:list};
+  q[k]=(q[k]||Promise.resolve()).then(()=>(!isS&&!list.length)?ref.delete():ref.set(body))
+    .then(()=>setSync('Synced'))
+    .catch(e=>setSync(e&&e.code==='quota_exceeded'?'Storage full, export and clear old days':'Saved on this phone only'));
+}
+
+function stats(list){let d=list.length,a=0,c=0,l=0,k=0,ns=0,cp=0;for(const e of list){const x=O[e.o]||O.none;a+=x.a;c+=x.c;if(e.o==='lead')l++;if(e.o==='lead'||e.o==='ask')k++;if(e.o==='nosol')ns++;if((e.p||[]).includes('Competitor'))cp++}return{d,a,c,l,k,ns,cp}}
+const pct=(a,b)=>b?Math.round(a/b*100)+'%':'–';
+const tm=ts=>new Date(ts).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+function inRange(){
+  const all=Object.values(days).flat();
+  if(range==='all')return all;
+  const cut=new Date();cut.setHours(0,0,0,0);cut.setDate(cut.getDate()-(+range-1));
+  return all.filter(e=>e.ts>=cut.getTime());
+}
+
+function render(){
+  const tk=dkey(Date.now()),today=days[tk]||[],s=stats(today);
+  $('nDoors').textContent=s.d;$('nAns').textContent=s.a;$('nTalk').textContent=s.c;$('nLead').textContent=s.l;$('nAsk').textContent=s.k;
+  $('askG').textContent=s.k+' / '+goals.ask;$('askB').style.width=Math.min(100,s.k/goals.ask*100)+'%';
+  $('blk').textContent='Doors (block '+(Math.floor(s.d/25)+1)+': '+(s.d%25)+' of 25)';
+  $('dayG').textContent=s.d+' / '+goals.day;$('dayB').style.width=Math.min(100,s.d/goals.day*100)+'%';
+  const mp=tk.slice(0,7);let md=0;for(const k in days)if(k.startsWith(mp))md+=days[k].length;
+  $('monG').textContent=md+' / '+goals.mon;$('monB').style.width=Math.min(100,md/goals.mon*100)+'%';
+  $('log').innerHTML=today.length?today.slice().reverse().map(e=>{
+    const sub=[...(e.p||[]),e.n].filter(Boolean).join(' · ');
+    return `<li><span class="t">${esc(tm(e.ts))}</span><span class="a"><b>${esc([e.num,e.st].filter(Boolean).join(' ')||'No address')}</b>${sub?`<span>${esc(sub)}</span>`:''}</span><span class="tag${e.o==='lead'?' lead':''}">${esc((O[e.o]||O.none).l)}</span><button class="del" data-id="${esc(e.id)}" aria-label="Delete this door">×</button></li>`}).join('')
+    :'<li class="empty">No doors logged yet today.</li>';
+  const L=inRange(),S=stats(L);
+  $('kpi').innerHTML=[['doors knocked',S.d],['answer rate',pct(S.a,S.d)],['answers that became real talks',pct(S.c,S.a)],['real talks where you asked',pct(S.k,S.c)],['asks that became leads',pct(S.l,S.k)],['doors per lead',S.l?Math.round(S.d/S.l):'–']].map(([k,v])=>`<div><b>${esc(v)}</b>${k}</div>`).join('');
+  const by={};for(const e of L){const k=(e.st||'').trim()||'No street';(by[k]=by[k]||[]).push(e)}
+  const rows=Object.entries(by).map(([k,v])=>[k,stats(v)]).sort((x,y)=>y[1].l-x[1].l||(y[1].a/y[1].d)-(x[1].a/x[1].d)||y[1].d-x[1].d);
+  $('streets').tBodies[0].innerHTML=rows.length?rows.map(([k,s])=>`<tr><td>${esc(k)}${s.ns||s.cp?`<span style="display:block;font-size:13px;color:var(--mute)">${[s.ns?s.ns+' no soliciting':'',s.cp?'competitor seen':''].filter(Boolean).join(', ')}</span>`:''}</td><td>${s.d}</td><td>${pct(s.a,s.d)}</td><td>${s.c}</td><td>${s.k}</td><td class="${s.l?'hot':''}">${s.l}</td></tr>`).join('')
+    :'<tr><td colspan="6" class="empty">Nothing logged in this range.</td></tr>';
+  const H={};for(const e of L){const h=new Date(e.ts).getHours();(H[h]=H[h]||[]).push(e)}
+  const hk=Object.keys(H).map(Number).sort((a,b)=>a-b);
+  $('hours').innerHTML=hk.length?hk.map(h=>{const s=stats(H[h]);return `<div class="hr"><span>${(h%12)||12}${h<12?'am':'pm'}</span><span class="tr"><i style="width:${s.d?s.a/s.d*100:0}%"></i></span><span>${pct(s.a,s.d)} of ${s.d}<br>${s.k} ask${s.k===1?'':'s'}, ${s.l} lead${s.l===1?'':'s'}</span></div>`}).join('')
+    :'<p class="empty" style="margin:0">Hours show up once you log doors.</p>';
+  $('gDay').value=goals.day;$('gMon').value=goals.mon;$('gAsk').value=goals.ask;
+}
+
+function toast(m,fn){$('tmsg').textContent=m;undoFn=fn;$('undo').hidden=!fn;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),4500)}
+$('undo').addEventListener('click',()=>{const f=undoFn;undoFn=null;$('toast').classList.remove('on');if(f)f()});
+
+function add(o){
+  const st=$('street').value.trim(),num=$('num').value.trim(),n=$('note').value.trim();
+  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),ts:Date.now(),num,st,o,p:[...prods],n};
+  const k=dkey(e.ts);(days[k]=days[k]||[]).push(e);persist(k);
+  $('num').value='';$('note').value='';prods.clear();
+  document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed','false'));
+  try{localStorage.setItem(LS+'.st',st)}catch(_){}
+  toast(O[o].l+(num||st?' · '+[num,st].filter(Boolean).join(' '):''),()=>{days[k]=(days[k]||[]).filter(x=>x.id!==e.id);persist(k);render()});
+  try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}
+  render();
+}
+document.querySelectorAll('.out').forEach(b=>b.addEventListener('click',()=>add(b.dataset.o)));
+document.querySelectorAll('.chip').forEach(b=>b.addEventListener('click',()=>{const p=b.dataset.p;prods.has(p)?prods.delete(p):prods.add(p);b.setAttribute('aria-pressed',prods.has(p))}));
+$('log').addEventListener('click',ev=>{
+  const b=ev.target.closest('.del');if(!b)return;
+  const k=dkey(Date.now()),list=days[k]||[],i=list.findIndex(x=>x.id===b.dataset.id);if(i<0)return;
+  const [gone]=list.splice(i,1);persist(k);render();
+  toast('Deleted '+(O[gone.o]||O.none).l,()=>{(days[k]=days[k]||[]).push(gone);days[k].sort((a,c)=>a.ts-c.ts);persist(k);render()});
+});
+$('range').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;range=b.dataset.r;$('range').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+const setGoal=(f,id)=>$(id).addEventListener('change',()=>{const v=Math.max(1,Math.round(+$(id).value||0));if(v&&v!==goals[f]){goals[f]=v;persist('settings');render()}});
+setGoal('day','gDay');setGoal('mon','gMon');setGoal('ask','gAsk');
+
+function csv(){
+  const rows=[['date','time','house','street','outcome','asked','products','competitor','note']];
+  for(const k of Object.keys(days).sort())for(const e of days[k])rows.push([k,tm(e.ts),e.num,e.st,(O[e.o]||O.none).l,e.o==='ask'||e.o==='lead'?'yes':'no',(e.p||[]).filter(x=>x!=='Competitor').join('/'),(e.p||[]).includes('Competitor')?'yes':'',e.n]);
+  return rows.map(r=>r.map(v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\n');
+}
+$('cp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csv());toast('CSV copied. Paste into Sheets.')}catch(e){toast('Copy blocked here. Try Download.')}});
+$('dl').addEventListener('click',async()=>{
+  const d=await (window.claude?claude.use('downloads'):null);
+  if(!d){toast('Download not available here. Use Copy.');return}
+  try{await d.save({filename:'door-log-'+dkey(Date.now())+'.csv',data:csv()})}
+  catch(e){if(e&&e.code!=='declined')toast('Download failed. Use Copy.')}
+});
+
+render();
+setSync('Saved on this phone');
+
+(async()=>{
+  if(!window.claude){setSync('Saved on this phone only');return}
+  const [db,u]=await Promise.all([claude.use('db'),claude.use('user')]);
+  const uid=u?await u.id():null;
+  if(!db||!uid){setSync('Saved on this phone only');return}
+  col=db.collection('data/users/'+uid);
+  const timer=setTimeout(()=>setSync('Offline, saving on this phone'),10000);
+  col.onSnapshot(s=>{
+    if(!s.metadata.fromCache)clearTimeout(timer);
+    const remote={};let rg=null;
+    for(const doc of s.docs){
+      const v=doc.data()||{};
+      if(v.kind==='day'&&typeof v.date==='string'&&Array.isArray(v.entries))remote[v.date]=JSON.parse(JSON.stringify(v.entries)).filter(e=>e&&typeof e.ts==='number');
+      else if(v.kind==='settings')rg=v;
+    }
+    if(first&&!s.metadata.fromCache){
+      first=false;const up=[];
+      for(const k in days){
+        const ids=new Set((remote[k]||[]).map(e=>e.id));
+        const extra=(days[k]||[]).filter(e=>!ids.has(e.id));
+        if(extra.length){remote[k]=(remote[k]||[]).concat(extra).sort((a,b)=>a.ts-b.ts);up.push(k)}
+      }
+      days=remote;
+      if(rg){goals.day=+rg.day||goals.day;goals.mon=+rg.mon||goals.mon;goals.ask=+rg.ask||goals.ask}else persist('settings');
+      up.forEach(persist);
+    }else if(!first){
+      days=remote;
+      if(rg){goals.day=+rg.day||goals.day;goals.mon=+rg.mon||goals.mon;goals.ask=+rg.ask||goals.ask}
+    }else{
+      for(const k in remote)if(!days[k])days[k]=remote[k];
+    }
+    saveLocal();
+    if(!s.metadata.fromCache)setSync('Synced');
+    render();
+  },e=>{clearTimeout(timer);col=null;setSync('Saved on this phone only')});
+})();
+}
+</script>
+</body></html>
