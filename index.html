@@ -57,8 +57,10 @@ h2{font-size:21px;margin:30px 0 10px;line-height:1.1}
 <section class="signin" id="signin" hidden aria-label="Sign in">
 <b>Sign in to back up and sync</b>
 <p id="siMsg">Your doors save to your account automatically. Works offline and catches up later.</p>
-<div class="row" id="siEmailRow"><input class="in" id="siEmail" type="email" inputmode="email" autocomplete="email" placeholder="Your email" aria-label="Email"><button id="siSend">Send code</button></div>
-<div class="row" id="siCodeRow" hidden><input class="in" id="siCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email" aria-label="Sign-in code"><button id="siGo">Sign in</button></div>
+<form id="siForm" style="display:grid;gap:8px">
+<input class="in" id="siEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="none" placeholder="Email" aria-label="Email" required>
+<div class="row"><input class="in" id="siPass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required><button id="siGo" type="submit">Sign in</button></div>
+</form>
 <button class="link" id="siLater">Not now</button>
 </section>
 
@@ -550,19 +552,15 @@ async function onSignedIn(u){
   loadAreas();sync();
 }
 function showSignin(){if(localStorage.getItem(LS+'.later')===dkey(Date.now()))return;$('signin').hidden=false}
-$('siSend').addEventListener('click',async()=>{
-  const email=$('siEmail').value.trim();if(!/^\S+@\S+\.\S+$/.test(email)){$('siMsg').textContent='Type your email first.';return}
-  $('siSend').disabled=true;$('siMsg').textContent='Sending…';
-  const {error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}});
-  $('siSend').disabled=false;
-  if(error){$('siMsg').textContent=/signup|not allowed|not found/i.test(error.message)?'That email has no account in this app.':'Could not send the code: '+error.message;return}
-  $('siMsg').textContent='Check your email and type the code here.';$('siCodeRow').hidden=false;$('siCode').focus();
-});
-$('siGo').addEventListener('click',async()=>{
-  const email=$('siEmail').value.trim(),token=$('siCode').value.replace(/\s/g,'');if(!token)return;
-  $('siGo').disabled=true;const {data,error}=await sb.auth.verifyOtp({email,token,type:'email'});$('siGo').disabled=false;
-  if(error||!data.user){$('siMsg').textContent='That code did not work. Check it, or send a new one.';return}
-  onSignedIn(data.user);
+$('siForm').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  const email=$('siEmail').value.trim(),password=$('siPass').value;if(!email||!password)return;
+  if(!navigator.onLine){$('siMsg').textContent='No signal. Sign in when you are back online; doors keep saving on the phone.';return}
+  $('siGo').disabled=true;$('siMsg').textContent='Signing in…';
+  const {data,error}=await sb.auth.signInWithPassword({email,password});
+  $('siGo').disabled=false;
+  if(error||!data.user){$('siMsg').textContent=/invalid/i.test((error&&error.message)||'')?'Email or password is wrong.':'Could not sign in: '+(error?error.message:'try again');return}
+  $('siPass').value='';onSignedIn(data.user);
 });
 $('siLater').addEventListener('click',()=>{$('signin').hidden=true;try{localStorage.setItem(LS+'.later',dkey(Date.now()))}catch(e){}});
 $('signOut').addEventListener('click',async()=>{await sb.auth.signOut().catch(()=>{});user=null;$('acct').hidden=true;$('signin').hidden=false;status()});
