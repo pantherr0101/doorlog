@@ -73,7 +73,7 @@ h2{font-size:21px;margin:30px 0 10px;line-height:1.1}
 <button class="out" data-o="renter">Renter</button>
 <button class="out" data-o="done">Already done</button>
 <button class="out" data-o="nosol">No soliciting</button>
-<button class="out" data-o="talk">Talked, didn't ask</button>
+<button class="out" data-o="noask">Talked, didn't ask</button>
 <button class="out" data-o="ask">Asked, said no</button>
 <button class="out" data-o="call" style="grid-column:span 2">Callback</button>
 <button class="out lead" data-o="lead">Lead / appointment set</button>
@@ -138,6 +138,7 @@ label{flex:1;font-size:13px;color:var(--mute);display:grid;gap:4px}
 <h2>Export and goals</h2>
 <div class="pad">
 <div class="row"><button class="btn" id="dl">Download CSV</button><button class="btn ghost" id="cp">Copy CSV</button></div>
+<div class="row" style="margin-top:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore backup</button><input type="file" id="rf" accept=".json,application/json" hidden></div>
 <div class="row" style="margin-top:12px"><label>Daily asks<input class="in" id="gAsk" type="number" inputmode="numeric" min="1"></label><label>Daily doors<input class="in" id="gDay" type="number" inputmode="numeric" min="1"></label><label>Monthly doors<input class="in" id="gMon" type="number" inputmode="numeric" min="1"></label></div>
 <p class="sub" style="margin:12px 0 0" id="store">Your log is private to your account.</p>
 </div>
@@ -146,7 +147,7 @@ label{flex:1;font-size:13px;color:var(--mute);display:grid;gap:4px}
 
 <script>
 {
-const O={none:{l:'No answer',a:0,c:0},nosol:{l:'No soliciting',a:0,c:0},slam:{l:'Not interested',a:1,c:0},renter:{l:'Renter',a:1,c:0},done:{l:'Already done',a:1,c:0},talk:{l:'Talked, no ask',a:1,c:1},ask:{l:'Asked, no',a:1,c:1},call:{l:'Callback',a:1,c:1},lead:{l:'Lead',a:1,c:1}};
+const O={none:{l:'No answer',a:0,c:0},nosol:{l:'No soliciting',a:0,c:0},slam:{l:'Not interested',a:1,c:0},renter:{l:'Renter',a:1,c:0},done:{l:'Already done',a:1,c:0},noask:{l:"Talked, didn't ask",a:1,c:1},ask:{l:'Asked, said no',a:1,c:1},talk:{l:'Good talk (old)',a:1,c:1,old:1},call:{l:'Callback',a:1,c:1},lead:{l:'Lead',a:1,c:1}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const p2=n=>String(n).padStart(2,'0');
@@ -172,7 +173,7 @@ function persist(k){
     .catch(e=>setSync(e&&e.code==='quota_exceeded'?'Storage full, export and clear old days':'Saved on this phone only'));
 }
 
-function stats(list){let d=list.length,a=0,c=0,l=0,k=0,ns=0,cp=0;for(const e of list){const x=O[e.o]||O.none;a+=x.a;c+=x.c;if(e.o==='lead')l++;if(e.o==='lead'||e.o==='ask')k++;if(e.o==='nosol')ns++;if((e.p||[]).includes('Competitor'))cp++}return{d,a,c,l,k,ns,cp}}
+function stats(list){let d=list.length,a=0,c=0,l=0,k=0,ns=0,cp=0,g=0;for(const e of list){const x=O[e.o]||O.none;a+=x.a;c+=x.c;if(x.old)g++;if(e.o==='lead')l++;if(e.o==='lead'||e.o==='ask')k++;if(e.o==='nosol')ns++;if((e.p||[]).includes('Competitor'))cp++}return{d,a,c,l,k,ns,cp,g}}
 const pct=(a,b)=>b?Math.round(a/b*100)+'%':'–';
 const tm=ts=>new Date(ts).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 function inRange(){
@@ -195,7 +196,7 @@ function render(){
     return `<li><span class="t">${esc(tm(e.ts))}</span><span class="a"><b>${esc([e.num,e.st].filter(Boolean).join(' ')||'No address')}</b>${sub?`<span>${esc(sub)}</span>`:''}</span><span class="tag${e.o==='lead'?' lead':''}">${esc((O[e.o]||O.none).l)}</span><button class="del" data-id="${esc(e.id)}" aria-label="Delete this door">×</button></li>`}).join('')
     :'<li class="empty">No doors logged yet today.</li>';
   const L=inRange(),S=stats(L);
-  $('kpi').innerHTML=[['doors knocked',S.d],['answer rate',pct(S.a,S.d)],['answers that became real talks',pct(S.c,S.a)],['real talks where you asked',pct(S.k,S.c)],['asks that became leads',pct(S.l,S.k)],['doors per lead',S.l?Math.round(S.d/S.l):'–']].map(([k,v])=>`<div><b>${esc(v)}</b>${k}</div>`).join('');
+  $('kpi').innerHTML=[['doors knocked',S.d],['answer rate',pct(S.a,S.d)],['answers that became real talks',pct(S.c,S.a)],['real talks where you asked',pct(S.k,S.c-S.g)],['asks that became leads',pct(S.l,S.k)],['doors per lead',S.l?Math.round(S.d/S.l):'–']].map(([k,v])=>`<div><b>${esc(v)}</b>${k}</div>`).join('');
   const by={};for(const e of L){const k=(e.st||'').trim()||'No street';(by[k]=by[k]||[]).push(e)}
   const rows=Object.entries(by).map(([k,v])=>[k,stats(v)]).sort((x,y)=>y[1].l-x[1].l||(y[1].a/y[1].d)-(x[1].a/x[1].d)||y[1].d-x[1].d);
   $('streets').tBodies[0].innerHTML=rows.length?rows.map(([k,s])=>`<tr><td>${esc(k)}${s.ns||s.cp?`<span style="display:block;font-size:13px;color:var(--mute)">${[s.ns?s.ns+' no soliciting':'',s.cp?'competitor seen':''].filter(Boolean).join(', ')}</span>`:''}</td><td>${s.d}</td><td>${pct(s.a,s.d)}</td><td>${s.c}</td><td>${s.k}</td><td class="${s.l?'hot':''}">${s.l}</td></tr>`).join('')
@@ -235,7 +236,7 @@ setGoal('day','gDay');setGoal('mon','gMon');setGoal('ask','gAsk');
 
 function csv(){
   const rows=[['date','time','house','street','outcome','asked','products','competitor','note']];
-  for(const k of Object.keys(days).sort())for(const e of days[k])rows.push([k,tm(e.ts),e.num,e.st,(O[e.o]||O.none).l,e.o==='ask'||e.o==='lead'?'yes':'no',(e.p||[]).filter(x=>x!=='Competitor').join('/'),(e.p||[]).includes('Competitor')?'yes':'',e.n]);
+  for(const k of Object.keys(days).sort())for(const e of days[k])rows.push([k,tm(e.ts),e.num,e.st,(O[e.o]||O.none).l,(O[e.o]||{}).old?'':e.o==='ask'||e.o==='lead'?'yes':'no',(e.p||[]).filter(x=>x!=='Competitor').join('/'),(e.p||[]).includes('Competitor')?'yes':'',e.n]);
   return rows.map(r=>r.map(v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\n');
 }
 $('cp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csv());toast('CSV copied. Paste into Sheets.')}catch(e){toast('Copy blocked here. Try Download.')}});
@@ -244,6 +245,37 @@ $('dl').addEventListener('click',async()=>{
   if(!d){toast('Download not available here. Use Copy.');return}
   try{await d.save({filename:'door-log-'+dkey(Date.now())+'.csv',data:csv()})}
   catch(e){if(e&&e.code!=='declined')toast('Download failed. Use Copy.')}
+});
+
+function backup(){return JSON.stringify({app:'doorlog',v:2,saved:Date.now(),goals,days})}
+$('bk').addEventListener('click',async()=>{
+  const d=await (window.claude?claude.use('downloads'):null);
+  if(!d){toast('Backup download not available here.');return}
+  try{await d.save({filename:'door-log-backup-'+dkey(Date.now())+'.json',data:backup()})}
+  catch(e){if(e&&e.code!=='declined')toast('Backup failed. Try again.')}
+});
+$('rs').addEventListener('click',()=>$('rf').click());
+// Accepts this app's backups, old ones without the version field, or a bare list of doors.
+// Adds doors that are not already here; never changes or removes existing doors or goals.
+$('rf').addEventListener('change',async()=>{
+  const f=$('rf').files[0];$('rf').value='';if(!f)return;
+  let j;try{j=JSON.parse(await f.text())}catch(e){toast('That file is not a Door Log backup.');return}
+  const raw=Array.isArray(j)?j:j&&j.days&&typeof j.days==='object'?Object.values(j.days).flat():j&&Array.isArray(j.entries)?j.entries:null;
+  if(!raw){toast('That file is not a Door Log backup.');return}
+  const have=new Set(Object.values(days).flat().map(e=>e.id)),added=[];let dup=0;
+  for(const r of raw){
+    if(!r||typeof r!=='object'||typeof r.ts!=='number'||!isFinite(r.ts))continue;
+    const e={id:String(r.id??(r.ts.toString(36)+'-'+(r.num||''))),ts:r.ts,num:String(r.num??''),st:String(r.st??''),o:String(r.o||'none'),p:Array.isArray(r.p)?r.p.filter(x=>typeof x==='string'):[],n:String(r.n??'')};
+    if(have.has(e.id)){dup++;continue}
+    have.add(e.id);added.push(e);
+  }
+  const touched=new Set();
+  for(const e of added){const k=dkey(e.ts);(days[k]=days[k]||[]).push(e);touched.add(k)}
+  touched.forEach(k=>{days[k].sort((a,b)=>a.ts-b.ts);persist(k)});
+  render();
+  toast('Restored '+added.length+' door'+(added.length===1?'':'s')+(dup?', '+dup+' already here':''),added.length?()=>{
+    const ids=new Set(added.map(e=>e.id));touched.forEach(k=>{days[k]=(days[k]||[]).filter(x=>!ids.has(x.id));persist(k)});render();
+  }:null);
 });
 
 render();
