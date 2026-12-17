@@ -222,20 +222,23 @@ const map=L.map('map',{preferCanvas:true,zoomControl:false,attributionControl:tr
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 const scoreLayer=L.layerGroup().addTo(map),pinLayer=L.layerGroup().addTo(map),houseLayer=L.layerGroup().addTo(map),tourLayer=L.layerGroup().addTo(map),meLayer=L.layerGroup().addTo(map);
 const SC={g:'#1f9d55',y:'#e3a90b',r:'#d64545',b:'#7b8590'};
-let S=null,cells={},sel=null,auto=false,pos=null,follow=true,watchId=null,tourOn=0;
+let S=null,cells={},sel=null,pos=null,follow=true,watchId=null,tourOn=0;
 $('legend').innerHTML=['none','slam','renter','done','nosol','noask','ask','call','lead'].map(k=>`<span><i style="background:${O[k].k}"></i>${esc(O[k].l)}</span>`).join('');
 document.querySelectorAll('.out[data-o]').forEach(b=>{const d=b.querySelector('.dot');if(d)d.style.background=O[b.dataset.o].k});
 
+// Homes are indexed by every ~200 m cell their lot touches, so a tap finds big lots too.
 const cellKey=(la,ln)=>Math.floor(la*500)+':'+Math.floor(ln*500);
-function nearestHouse(la,ln,maxM,skip){
-  if(!S)return null;const r=Math.floor(la*500),c=Math.floor(ln*500);let best=null,bd=maxM;
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const h of cells[(r+i)+':'+(c+j)]||[]){
-    if(skip&&skip.has(h[0]+','+h[1]))continue;
-    const d=map.distance([la,ln],[h[0],h[1]]);if(d<bd){bd=d;best=h}}
+function inside(la,ln,ring){let c=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [yi,xi]=ring[i],[yj,xj]=ring[j];if((yi>la)!==(yj>la)&&ln<(xj-xi)*(la-yi)/(yj-yi)+xi)c=!c}return c}
+function area(ring){let a=0;for(let i=0,j=ring.length-1;i<ring.length;j=i++)a+=(ring[j][1]+ring[i][1])*(ring[j][0]-ring[i][0]);return Math.abs(a)}
+// The lot under a tapped spot; if the tap misses every lot (street, yard edge), the closest lot centre within 12 m.
+function houseAt(la,ln){
+  if(!S)return null;
+  const hits=(cells[cellKey(la,ln)]||[]).filter(h=>la>=h.b[0]&&la<=h.b[2]&&ln>=h.b[1]&&ln<=h.b[3]&&inside(la,ln,h.ring));
+  if(hits.length)return hits.reduce((a,b)=>area(a.ring)<=area(b.ring)?a:b);
+  const r=Math.floor(la*500),c=Math.floor(ln*500);let best=null,bd=12;
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const h of cells[(r+i)+':'+(c+j)]||[]){const d=map.distance([la,ln],[h[0],h[1]]);if(d<bd){bd=d;best=h}}
   return best;
 }
-// Houses already logged today, so walking on suggests the next door instead of the last one.
-const loggedToday=()=>new Set((days[dkey(Date.now())]||[]).filter(e=>e.src&&e.src!=='gps').map(e=>e.lat+','+e.lng));
 function segPopup(s){
   const [sc,,,n,r,h,age,own,pen,boost,yr]=s;
   return `<div class="pop"><b>${esc(n)}</b><div class="m">${esc(r)} · ${h} home${h===1?'':'s'}${yr?' · built ~'+yr:''}</div><table>`+
@@ -244,16 +247,13 @@ function segPopup(s){
 }
 function drawScores(){
   scoreLayer.clearLayers();if(!S)return;
-  for(const s of S.segs)L.polyline(s[2],{color:SC[s[1]]||SC.r,weight:5,opacity:.55,dashArray:s[1]==='b'?'4 5':null,interactive:true}).bindPopup(()=>segPopup(s)).addTo(scoreLayer);
+  for(const s of S.segs)L.polyline(s[2],{color:SC[s[1]]||SC.r,weight:5,opacity:.55,dashArray:s[1]==='b'?'4 5':null,bubblingMouseEvents:false}).bindPopup(()=>segPopup(s)).addTo(scoreLayer);
 }
-function drawHouses(){
-  houseLayer.clearLayers();if(!S||map.getZoom()<16)return;
-  const b=map.getBounds().pad(.1),r0=Math.floor(b.getSouth()*500),r1=Math.floor(b.getNorth()*500),c0=Math.floor(b.getWest()*500),c1=Math.floor(b.getEast()*500);
-  for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)for(const h of cells[r+':'+c]||[]){
-    const on=sel&&sel.h===h;
-    L.circleMarker([h[0],h[1]],{radius:on?11:7,color:on?'#ff5a1f':'#6b665e',weight:on?4:1.5,fillColor:'#fff',fillOpacity:on?.9:.35,bubblingMouseEvents:false})
-      .on('click',()=>pickHouse(h,false)).addTo(houseLayer);
-  }
+// Shows what a tap picked: the lot outline in orange and a dot where you tapped.
+function drawPick(){
+  houseLayer.clearLayers();if(!sel)return;
+  if(sel.h)L.polygon(sel.h.ring,{color:'#ff5a1f',weight:3,fillColor:'#ff5a1f',fillOpacity:.15,interactive:false}).addTo(houseLayer);
+  L.circleMarker([sel.lat,sel.lng],{radius:6,color:'#fff',weight:2,fillColor:'#ff5a1f',fillOpacity:1,interactive:false}).addTo(houseLayer);
 }
 function drawPins(){
   pinLayer.clearLayers();
@@ -262,7 +262,7 @@ function drawPins(){
     const x=O[e.o]||O.none;
     L.circleMarker([e.lat,e.lng],{radius:8,color:'#fff',weight:2,fillColor:x.k,fillOpacity:1,bubblingMouseEvents:false})
       .bindPopup(()=>`<div class="pop"><b>${esc([e.num,e.st].filter(Boolean).join(' ')||'No address')}</b><div class="m">${esc(x.l)} · ${esc(new Date(e.ts).toLocaleDateString([],{month:'short',day:'numeric'}))} ${esc(tm(e.ts))}</div>${e.n?esc(e.n):''}</div>`)
-      .on('click',()=>{const h=nearestHouse(e.lat,e.lng,3);if(h)pickHouse(h,false)}).addTo(pinLayer);
+      .on('click',()=>tapAt(e.lat,e.lng)).addTo(pinLayer);
   }
 }
 function drawTour(){
@@ -274,30 +274,38 @@ function drawTour(){
   t.stops.forEach((s,i)=>L.marker(s.p[0],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[24,24]})}).bindTooltip(`${i+1}. ${s.n} · ${s.h} homes`).addTo(tourLayer));
   map.fitBounds(L.latLngBounds(path),{padding:[24,24]});follow=false;
 }
-function pickHouse(h,isAuto){
-  sel={h,lat:h[0],lng:h[1]};auto=isAuto;
-  $('num').value=h[2]||'';$('street').value=h[3]||'';
-  showHere();drawHouses();
+// Tap a spot on the map: it becomes this door's location, and the lot under it fills in the address.
+function tapAt(la,ln){
+  const h=houseAt(la,ln);
+  sel={h,lat:+la.toFixed(6),lng:+ln.toFixed(6)};
+  $('num').value=h?h[2]||'':'';$('street').value=h?h[3]||'':'';
+  showHere();drawPick();
 }
-function clearPick(){sel=null;auto=false;showHere();drawHouses()}
+function clearPick(){sel=null;showHere();drawPick()}
 function showHere(){
   const el=$('here');
-  if(sel)el.innerHTML=`<span>${auto?'Nearest house to you':'House picked on map'}: exact location saved</span><button id="unpick">Clear</button>`;
-  else if(pos)el.innerHTML=`<span>No house picked: GPS location (±${Math.round(pos.acc)} m) will be saved</span>`;
-  else el.innerHTML=`<span>Tap a house on the map to log it with its location</span>`;
+  if(sel&&sel.h)el.innerHTML=`<span>Address from the map: check it, then tap the outcome</span><button id="unpick">Clear</button>`;
+  else if(sel)el.innerHTML=`<span>No home record at that spot: type the address. The spot is saved.</span><button id="unpick">Clear</button>`;
+  else if(pos)el.innerHTML=`<span>Tap the house on the map. Otherwise GPS (±${Math.round(pos.acc)} m) is saved.</span>`;
+  else el.innerHTML=`<span>Tap the house on the map to fill in its address</span>`;
   const u=$('unpick');if(u)u.onclick=()=>{clearPick();$('num').value='';}
 }
-['num','street'].forEach(id=>$(id).addEventListener('input',()=>{if(sel){sel=null;auto=false;showHere();drawHouses()}}));
-map.on('moveend zoomend',drawHouses);
+map.on('click',ev=>tapAt(ev.latlng.lat,ev.latlng.lng));
 map.on('dragstart',()=>{follow=false;$('loc').classList.remove('on')});
 
 function loadScores(){
   fetch('scores.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
-    S=j;cells={};for(const h of S.homes)(cells[cellKey(h[0],h[1])]=cells[cellKey(h[0],h[1])]||[]).push(h);
+    S=j;cells={};
+    for(const h of S.homes){
+      const d=h[4]||[],ring=[];for(let i=0;i+1<d.length;i+=2)ring.push([h[0]+d[i]/1e6,h[1]+d[i+1]/1e6]);
+      h.ring=ring.length>2?ring:[[h[0],h[1]]];
+      h.b=[Math.min(...h.ring.map(p=>p[0])),Math.min(...h.ring.map(p=>p[1])),Math.max(...h.ring.map(p=>p[0])),Math.max(...h.ring.map(p=>p[1]))];
+      for(let r=Math.floor(h.b[0]*500);r<=Math.floor(h.b[2]*500);r++)for(let c=Math.floor(h.b[1]*500);c<=Math.floor(h.b[3]*500);c++)(cells[r+':'+c]=cells[r+':'+c]||[]).push(h);
+    }
     $('scoreMsg').textContent='Scores '+new Date(S.made).toLocaleDateString([],{month:'short',day:'numeric'});
     $('tourBtns').innerHTML=S.tours.map(t=>`<button data-t="${t.i}" aria-pressed="false">Turf ${t.i} · ${t.doors}</button>`).join('');
     if(!pos)map.setView([S.start.lat,S.start.lng],14);
-    drawScores();drawHouses();
+    drawScores();
   }).catch(()=>{$('scoreMsg').textContent='No street scores yet'});
 }
 $('mapbar').addEventListener('click',ev=>{
@@ -316,12 +324,7 @@ function onPos(p){
     meDot=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#2f7bf6',fillOpacity:1,interactive:false}).addTo(meLayer);map.setView(ll,17)}
   else{meDot.setLatLng(ll);meRing.setLatLng(ll).setRadius(pos.acc);if(follow)map.panTo(ll,{animate:true})}
   $('gpsMsg').innerHTML=`GPS on <b>±${Math.round(pos.acc)} m</b>`;
-  // Suggest the nearest house while you walk, unless you picked or typed one yourself.
-  if(!sel||auto){
-    const typed=!sel&&($('num').value.trim());
-    if(!typed){const h=nearestHouse(pos.lat,pos.lng,Math.max(25,Math.min(pos.acc,45)),loggedToday());if(h){if(!sel||sel.h!==h)pickHouse(h,true)}else if(auto)clearPick()}
-  }
-  showHere();
+  if(!sel)showHere();
 }
 function onErr(e){$('gpsMsg').textContent=e.code===1?'Location blocked: allow it in Settings for this app':'Looking for GPS…'}
 function startGps(){
@@ -366,10 +369,10 @@ $('undo').addEventListener('click',()=>{const f=undoFn;undoFn=null;$('toast').cl
 function add(o){
   const st=$('street').value.trim(),num=$('num').value.trim(),n=$('note').value.trim();
   const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),ts:Date.now(),num,st,o,p:[...prods],n};
-  if(sel){e.lat=sel.lat;e.lng=sel.lng;e.src=auto?'gps-house':'house'}
+  if(sel){e.lat=sel.lat;e.lng=sel.lng;e.src='tap'}
   else if(pos&&Date.now()-pos.t<60000){e.lat=+pos.lat.toFixed(6);e.lng=+pos.lng.toFixed(6);e.acc=Math.round(pos.acc);e.src='gps'}
   const k=dkey(e.ts);(days[k]=days[k]||[]).push(e);persist(k);
-  $('num').value='';$('note').value='';prods.clear();sel=null;auto=false;showHere();drawHouses();
+  $('num').value='';$('note').value='';prods.clear();clearPick();
   document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed','false'));
   try{localStorage.setItem(LS+'.st',st)}catch(_){}
   toast(O[o].l+(num||st?' · '+[num,st].filter(Boolean).join(' '):''),()=>{days[k]=(days[k]||[]).filter(x=>x.id!==e.id);persist(k);render()});

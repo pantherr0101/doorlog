@@ -1,5 +1,5 @@
 // Door Log offline cache. Bump VERSION whenever the app changes so phones pick up the update.
-const VERSION = 'doorlog-v1';
+const VERSION = 'doorlog-v2';
 const TILES = 'doorlog-tiles';
 const MAX_TILES = 3000;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'vendor/leaflet.min.js', 'vendor/leaflet.min.css',
