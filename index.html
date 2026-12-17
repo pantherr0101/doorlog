@@ -204,6 +204,7 @@ label{flex:1;font-size:13px;color:var(--mute);display:grid;gap:4px}
 <div class="row" style="margin-top:8px"><button class="btn ghost" id="bk">Back up</button><button class="btn ghost" id="rs">Restore backup</button><input type="file" id="rf" accept=".json,application/json" hidden></div>
 <div class="row" style="margin-top:12px"><label>Daily asks<input class="in" id="gAsk" type="number" inputmode="numeric" min="1"></label><label>Daily doors<input class="in" id="gDay" type="number" inputmode="numeric" min="1"></label><label>Monthly doors<input class="in" id="gMon" type="number" inputmode="numeric" min="1"></label></div>
 <p class="sub" style="margin:12px 0 0" id="store">Your log stays on this phone. Back up now and then.</p>
+<p class="sub" style="margin:8px 0 0">App version 4 (tap the house to log it)</p>
 <div class="row" id="acct" style="margin-top:8px;align-items:center" hidden><span class="sub" style="margin:0;flex:1" id="acctMsg"></span><button class="btn ghost" id="signOut" style="flex:none;padding:0 16px">Sign out</button></div>
 </div>
 </div>
@@ -573,7 +574,16 @@ if(sb){
   sb.auth.getSession().then(({data})=>{if(data.session)onSignedIn(data.session.user);else{showSignin();loadScores()}});
   sb.auth.onAuthStateChange((ev,s)=>{if(s&&s.user)onSignedIn(s.user)});
 }else loadScores();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Updates: check whenever the app comes back to the screen; when a new version takes over, reload into it.
+if('serviceWorker' in navigator){
+  const hadController=!!navigator.serviceWorker.controller;let reloading=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloading){reloading=true;saveLocal();location.reload()}});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    const check=()=>reg.update().catch(()=>{});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
+    setInterval(check,30*60000);
+  }).catch(()=>{});
+}
 }
 </script>
 </body></html>
